@@ -1,6 +1,9 @@
 package com.example.petcare.ui
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,9 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +28,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.petcare.data.Pet
+import com.example.petcare.network.BreedDto
+import com.example.petcare.utils.ImageUtils
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -34,52 +40,81 @@ import java.util.*
 @Composable
 fun AddPetScreen(
     viewModel: PetViewModel,
+    petId: Long = 0L,
     onNavigateBack: () -> Unit
 ) {
+    val isEditMode = petId > 0L
+    val context = LocalContext.current
+
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("Dog") }
     var breed by remember { mutableStateOf("Golden Retriever") }
     var sex by remember { mutableStateOf("Male") }
     var birthDate by remember { mutableStateOf("") }
+    var weight by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf("") }
+
+    // Stored Breed Info from API
+    var breedTemperament by remember { mutableStateOf("") }
+    var breedLifespan by remember { mutableStateOf("") }
+    var breedWeightRange by remember { mutableStateOf("") }
+    var breedImageUrl by remember { mutableStateOf("") }
+
+    var isManualBreed by remember { mutableStateOf(false) }
+    var breedSearchQuery by remember { mutableStateOf("") }
+    var breedDropdownExpanded by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isLoadingPet by remember { mutableStateOf(isEditMode) }
 
-    val petTypes = listOf("Dog", "Cat", "Bird", "Rabbit", "Fish", "Reptile")
+    val breedUiState by viewModel.breedUiState.collectAsState()
 
-    val breedSuggestions = remember(type) {
-        when (type) {
-            "Dog" -> listOf(
-                "Golden Retriever", "German Shepherd", "Labrador Retriever",
-                "Poodle", "Bulldog", "Beagle", "Boxer", "Siberian Husky",
-                "Chihuahua", "Dachshund", "Mixed / Unknown"
-            )
-            "Cat" -> listOf(
-                "Persian", "Maine Coon", "Siamese", "Ragdoll",
-                "British Shorthair", "Sphynx", "Bengal", "Tabby",
-                "Domestic Shorthair", "Mixed / Unknown"
-            )
-            "Bird" -> listOf(
-                "Parakeet / Budgie", "Cockatiel", "Canary",
-                "Lovebird", "African Grey", "Mixed / Unknown"
-            )
-            "Rabbit" -> listOf(
-                "Netherland Dwarf", "Holland Lop", "Lionhead",
-                "Mini Rex", "Angora", "Mixed / Unknown"
-            )
-            "Fish" -> listOf(
-                "Goldfish", "Betta", "Guppy", "Angelfish",
-                "Tetra", "Mixed / Unknown"
-            )
-            "Reptile" -> listOf(
-                "Bearded Dragon", "Leopard Gecko", "Ball Python",
-                "Corn Snake", "Mixed / Unknown"
-            )
-            else -> listOf("Mixed / Unknown")
+    // Pre-populate if in edit mode
+    LaunchedEffect(petId) {
+        if (petId > 0L) {
+            val existingPet = viewModel.getPetById(petId)
+            if (existingPet != null) {
+                name = existingPet.name
+                type = existingPet.type
+                breed = existingPet.breed
+                sex = existingPet.sex
+                birthDate = existingPet.birthDate
+                weight = existingPet.weight
+                notes = existingPet.notes
+                photoUri = existingPet.photoUri
+                breedTemperament = existingPet.breedTemperament
+                breedLifespan = existingPet.breedLifespan
+                breedWeightRange = existingPet.breedWeightRange
+                breedImageUrl = existingPet.breedImageUrl
+            }
+            isLoadingPet = false
         }
     }
 
-    var breedExpanded by remember { mutableStateOf(false) }
-    var sexExpanded by remember { mutableStateOf(false) }
+    // Trigger API breed lookup when pet type changes
+    LaunchedEffect(type) {
+        if (type.equals("Dog", ignoreCase = true) || type.equals("Cat", ignoreCase = true)) {
+            viewModel.loadBreeds(type)
+        }
+    }
+
+    // Photo Picker launcher
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val privatePath = ImageUtils.copyImageToAppPrivateStorage(context, uri)
+            if (privatePath != null) {
+                photoUri = privatePath
+            } else {
+                photoUri = uri.toString()
+            }
+        }
+    }
+
+    val petTypes = listOf("Dog", "Cat", "Bird", "Rabbit", "Fish", "Reptile")
     val sexOptions = listOf("Male", "Female")
+    var sexExpanded by remember { mutableStateOf(false) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     val datePickerState = rememberDatePickerState()
@@ -116,8 +151,16 @@ fun AddPetScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Add a New Pet", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Create a profile for your companion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        Text(
+                            text = if (isEditMode) "Edit Pet Profile" else "Add a New Pet",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isEditMode) "Update companion details" else "Create a profile for your companion",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
                 },
                 navigationIcon = {
@@ -134,91 +177,92 @@ fun AddPetScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Pet Name Field
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Pet Name *") },
-                placeholder = { Text("e.g. Max, Luna") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
-                    focusedLabelColor = MaterialTheme.colorScheme.primary,
-                    unfocusedLabelColor = MaterialTheme.colorScheme.secondary,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-
-            // Pet Type Selection Grid
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (isLoadingPet) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "What type of pet do you have?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Select one option below",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-
-                petTypes.chunked(3).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Photo Selection Header
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        rowItems.forEach { option ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                PetTypeCard(
-                                    title = option,
-                                    icon = Icons.Default.Pets,
-                                    isSelected = (type == option),
-                                    onClick = { type = option }
+                        Box(
+                            modifier = Modifier
+                                .size(90.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (photoUri.isNotBlank()) {
+                                val imgModel = if (photoUri.startsWith("/")) File(photoUri) else photoUri
+                                AsyncImage(
+                                    model = imgModel,
+                                    contentDescription = "Pet Photo",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = "Add Photo",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(36.dp)
                                 )
                             }
                         }
-                        repeat(3 - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = "Choose Photo", modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (photoUri.isBlank()) "Select Profile Photo" else "Change Photo", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
 
-            // Breed Field
-            ExposedDropdownMenuBox(
-                expanded = breedExpanded,
-                onExpandedChange = { breedExpanded = it },
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                // Pet Name Field
                 OutlinedTextField(
-                    value = breed,
-                    onValueChange = { breed = it },
-                    label = { Text("Breed *") },
-                    trailingIcon = {
-                        IconButton(onClick = { breedExpanded = !breedExpanded }) {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = breedExpanded)
-                        }
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        errorMessage = null
                     },
+                    label = { Text("Pet Name *") },
+                    placeholder = { Text("e.g. Max, Luna, Milo") },
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
+                    singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
@@ -226,148 +270,438 @@ fun AddPetScreen(
                         unfocusedLabelColor = MaterialTheme.colorScheme.secondary,
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier
-                        .menuAnchor()
-                        .fillMaxWidth()
+                    )
                 )
-                ExposedDropdownMenu(
-                    expanded = breedExpanded,
-                    onDismissRequest = { breedExpanded = false },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.heightIn(max = 220.dp)
-                ) {
-                    breedSuggestions.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            onClick = {
-                                breed = option
-                                breedExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
 
-            // Date of Birth Field
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showDatePicker = true }
-            ) {
-                OutlinedTextField(
-                    value = birthDate,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = false,
-                    label = { Text("Date of Birth *") },
-                    placeholder = { Text("Select date") },
-                    trailingIcon = {
-                        IconButton(onClick = { showDatePicker = true }) {
-                            Icon(Icons.Default.DateRange, contentDescription = "Select Date", tint = MaterialTheme.colorScheme.primary)
+                // Pet Type Selection Grid
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Pet Animal Type *",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    petTypes.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowItems.forEach { option ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    PetTypeCard(
+                                        title = option,
+                                        icon = Icons.Default.Pets,
+                                        isSelected = (type.equals(option, ignoreCase = true)),
+                                        onClick = {
+                                            if (!type.equals(option, ignoreCase = true)) {
+                                                type = option
+                                                // Clear stale breed details on type change
+                                                breed = ""
+                                                breedTemperament = ""
+                                                breedLifespan = ""
+                                                breedWeightRange = ""
+                                                breedImageUrl = ""
+                                                isManualBreed = false
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        disabledTextColor = MaterialTheme.colorScheme.onSurface,
-                        disabledBorderColor = MaterialTheme.colorScheme.secondary,
-                        disabledLabelColor = MaterialTheme.colorScheme.secondary,
-                        disabledTrailingIconColor = MaterialTheme.colorScheme.primary,
-                        disabledContainerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Gender / Sex Field
-            ExposedDropdownMenuBox(
-                expanded = sexExpanded,
-                onExpandedChange = { sexExpanded = it },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = sex,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Gender / Sex *") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sexExpanded) },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.secondary,
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier
-                        .menuAnchor()
-                        .fillMaxWidth()
-                )
-                ExposedDropdownMenu(
-                    expanded = sexExpanded,
-                    onDismissRequest = { sexExpanded = false },
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    sexOptions.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option) },
-                            onClick = {
-                                sex = option
-                                sexExpanded = false
-                            }
-                        )
                     }
                 }
-            }
 
-            if (errorMessage != null) {
-                Text(
-                    text = errorMessage!!,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+                // Breed Selection Field (API or Manual)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Breed *",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                        if (type.equals("Dog", ignoreCase = true) || type.equals("Cat", ignoreCase = true)) {
+                            TextButton(onClick = {
+                                isManualBreed = !isManualBreed
+                                if (isManualBreed) {
+                                    breedTemperament = ""
+                                    breedLifespan = ""
+                                    breedWeightRange = ""
+                                    breedImageUrl = ""
+                                }
+                            }) {
+                                Text(
+                                    text = if (isManualBreed) "Switch to API Breed List" else "Enter Custom Breed",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
 
-            // Save Pet Button
-            Button(
-                onClick = {
-                    if (name.isBlank() || type.isBlank() || breed.isBlank() || sex.isBlank() || birthDate.isBlank()) {
-                        errorMessage = "Please fill in all required fields (Name, Breed, Date of Birth, Gender)."
+                    if ((type.equals("Dog", ignoreCase = true) || type.equals("Cat", ignoreCase = true)) && !isManualBreed) {
+                        // API Breed Search & Selection Dropdown
+                        when (val state = breedUiState) {
+                            is BreedUiState.Loading -> {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.primary)
+                                        Text("Fetching ${type} breed catalog...", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                            is BreedUiState.Error -> {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(text = state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            TextButton(onClick = {
+                                                if (type.equals("Dog", ignoreCase = true)) viewModel.fetchDogBreeds()
+                                                else viewModel.fetchCatBreeds()
+                                            }) {
+                                                Icon(Icons.Default.Refresh, contentDescription = "Retry", modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Retry API")
+                                            }
+                                            TextButton(onClick = { isManualBreed = true }) {
+                                                Text("Enter Manually")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            is BreedUiState.Success -> {
+                                ExposedDropdownMenuBox(
+                                    expanded = breedDropdownExpanded,
+                                    onExpandedChange = { breedDropdownExpanded = it },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedTextField(
+                                        value = if (breedSearchQuery.isNotBlank() && breedDropdownExpanded) breedSearchQuery else breed,
+                                        onValueChange = { query ->
+                                            breedSearchQuery = query
+                                            viewModel.filterBreeds(query)
+                                            breedDropdownExpanded = true
+                                        },
+                                        label = { Text("Search / Select Breed") },
+                                        placeholder = { Text("Type to filter breed list...") },
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = breedDropdownExpanded) },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                            unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
+                                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                                        ),
+                                        modifier = Modifier
+                                            .menuAnchor()
+                                            .fillMaxWidth()
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = breedDropdownExpanded,
+                                        onDismissRequest = { breedDropdownExpanded = false },
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier.heightIn(max = 240.dp)
+                                    ) {
+                                        if (state.filteredBreeds.isEmpty()) {
+                                            DropdownMenuItem(
+                                                text = { Text("No breeds found. Tap to use custom.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) },
+                                                onClick = {
+                                                    if (breedSearchQuery.isNotBlank()) {
+                                                        breed = breedSearchQuery
+                                                    }
+                                                    breedDropdownExpanded = false
+                                                }
+                                            )
+                                        } else {
+                                            state.filteredBreeds.forEach { breedDto ->
+                                                val breedName = breedDto.name ?: "Unknown"
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text(breedName, fontWeight = FontWeight.Bold)
+                                                            if (!breedDto.temperament.isNullOrBlank()) {
+                                                                Text(breedDto.temperament, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                                                            }
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        breed = breedName
+                                                        breedTemperament = breedDto.temperament ?: ""
+                                                        breedLifespan = breedDto.lifeSpan ?: ""
+                                                        breedWeightRange = breedDto.weight?.metric ?: ""
+                                                        breedImageUrl = breedDto.image?.url ?: ""
+                                                        breedSearchQuery = ""
+                                                        breedDropdownExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {}
+                        }
                     } else {
-                        viewModel.addPet(
-                            name = name,
-                            type = type,
-                            breed = breed,
-                            sex = sex,
-                            birthDate = birthDate,
-                            weight = "",
-                            notes = "",
-                            photoUri = "",
-                            onSuccess = {
-                                onNavigateBack()
-                            }
+                        // Manual Breed Field
+                        OutlinedTextField(
+                            value = breed,
+                            onValueChange = {
+                                breed = it
+                                breedTemperament = ""
+                                breedLifespan = ""
+                                breedWeightRange = ""
+                                breedImageUrl = ""
+                            },
+                            label = { Text("Breed Name *") },
+                            placeholder = { Text("e.g. Mixed, Persian, Budgie, Netherland Dwarf") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                            )
                         )
                     }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(bottom = 16.dp),
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-            ) {
-                Text(
-                    text = "Save Pet Profile",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                }
+
+                // Selected API Breed Preview Banner (if selected from API)
+                if (breedTemperament.isNotBlank() || breedLifespan.isNotBlank() || breedWeightRange.isNotBlank() || breedImageUrl.isNotBlank()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (breedImageUrl.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surface),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = breedImageUrl,
+                                        contentDescription = breed,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Selected Breed Info ($breed)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                if (breedTemperament.isNotBlank()) {
+                                    Text("Temperament: $breedTemperament", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                }
+                                if (breedLifespan.isNotBlank()) {
+                                    Text("Lifespan: $breedLifespan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Date of Birth Field
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDatePicker = true }
+                ) {
+                    OutlinedTextField(
+                        value = birthDate,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = false,
+                        label = { Text("Date of Birth *") },
+                        placeholder = { Text("Select date") },
+                        trailingIcon = {
+                            IconButton(onClick = { showDatePicker = true }) {
+                                Icon(Icons.Default.DateRange, contentDescription = "Select Date", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                            disabledBorderColor = MaterialTheme.colorScheme.secondary,
+                            disabledLabelColor = MaterialTheme.colorScheme.secondary,
+                            disabledTrailingIconColor = MaterialTheme.colorScheme.primary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Gender / Sex Selector
+                ExposedDropdownMenuBox(
+                    expanded = sexExpanded,
+                    onExpandedChange = { sexExpanded = it },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = sex,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Gender / Sex *") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sexExpanded) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = sexExpanded,
+                        onDismissRequest = { sexExpanded = false },
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        sexOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    sex = option
+                                    sexExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Initial Weight Field (Legacy/Initial)
+                OutlinedTextField(
+                    value = weight,
+                    onValueChange = { weight = it },
+                    label = { Text("Initial Weight (e.g. 12.5 kg)") },
+                    placeholder = { Text("Optional initial weight") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
                 )
+
+                // Optional Notes Field
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Optional Notes / Medical Info") },
+                    placeholder = { Text("Microchip number, allergies, special diet...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    minLines = 2,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Save Button
+                Button(
+                    onClick = {
+                        if (name.isBlank() || type.isBlank() || breed.isBlank() || birthDate.isBlank()) {
+                            errorMessage = "Please fill in all required fields (Name, Animal Type, Breed, Date of Birth)."
+                        } else {
+                            viewModel.savePet(
+                                id = petId,
+                                name = name,
+                                type = type,
+                                breed = breed,
+                                sex = sex,
+                                birthDate = birthDate,
+                                weight = weight,
+                                notes = notes,
+                                photoUri = photoUri,
+                                breedTemperament = breedTemperament,
+                                breedLifespan = breedLifespan,
+                                breedWeightRange = breedWeightRange,
+                                breedImageUrl = breedImageUrl,
+                                onSuccess = {
+                                    onNavigateBack()
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
+                ) {
+                    Text(
+                        text = if (isEditMode) "Update Pet Profile" else "Save Pet Profile",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -466,3 +800,4 @@ fun getPetDrawableId(context: Context, type: String): Int {
     }
     return context.resources.getIdentifier(resName, "drawable", context.packageName)
 }
+

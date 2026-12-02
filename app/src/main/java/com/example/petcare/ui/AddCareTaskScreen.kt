@@ -43,6 +43,10 @@ fun AddCareTaskScreen(
     var dueTime by remember { mutableStateOf("08:30 AM") }
     var reminderHour by remember { mutableStateOf(8) }
     var reminderEnabled by remember { mutableStateOf(true) }
+    var reminderLeadTime by remember { mutableStateOf("At due time") }
+
+    val leadTimeOptions = listOf("At due time", "15 minutes before", "1 hour before", "1 day before")
+    var leadTimeExpanded by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -72,6 +76,7 @@ fun AddCareTaskScreen(
                 }
                 dueTime = task.dueTime.ifBlank { "08:30 AM" }
                 reminderEnabled = task.reminderEnabled
+                reminderLeadTime = task.reminderLeadTime.ifBlank { "At due time" }
             }
             isLoading = false
         } else {
@@ -445,45 +450,94 @@ fun AddCareTaskScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .padding(16.dp)
                             .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (reminderEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
-                                contentDescription = "Reminder Notification",
-                                tint = if (reminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(26.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (reminderEnabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                                    contentDescription = "Reminder Notification",
+                                    tint = if (reminderEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Notification Reminder",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (reminderEnabled) "Alert enabled" else "Reminders turned off",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = reminderEnabled,
+                                onCheckedChange = { reminderEnabled = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                                )
                             )
-                            Column {
-                                Text(
-                                    text = "Schedule Notification Reminder",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                        }
+
+                        if (reminderEnabled) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                            // Lead Time Selector Dropdown
+                            ExposedDropdownMenuBox(
+                                expanded = leadTimeExpanded,
+                                onExpandedChange = { leadTimeExpanded = it },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = reminderLeadTime,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Reminder Timing") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = leadTimeExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.secondary,
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                                    ),
+                                    modifier = Modifier
+                                        .menuAnchor()
+                                        .fillMaxWidth()
                                 )
-                                Text(
-                                    text = if (reminderEnabled) "Local notification will alert you" else "No notification alert",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
+                                ExposedDropdownMenu(
+                                    expanded = leadTimeExpanded,
+                                    onDismissRequest = { leadTimeExpanded = false },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    leadTimeOptions.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option) },
+                                            onClick = {
+                                                reminderLeadTime = option
+                                                leadTimeExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
-                        Switch(
-                            checked = reminderEnabled,
-                            onCheckedChange = { reminderEnabled = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
                     }
                 }
 
@@ -581,7 +635,8 @@ fun AddCareTaskScreen(
                                 dueDate = dueDate,
                                 dueTime = dueTime,
                                 reminderDateTime = reminderDateTime,
-                                reminderEnabled = reminderEnabled
+                                reminderEnabled = reminderEnabled,
+                                reminderLeadTime = reminderLeadTime
                             )
                             onNavigateBack()
                         }

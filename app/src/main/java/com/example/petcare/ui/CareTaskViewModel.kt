@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -105,7 +106,8 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
         dueDate: String,
         dueTime: String,
         reminderDateTime: String = "",
-        reminderEnabled: Boolean = true
+        reminderEnabled: Boolean = true,
+        reminderLeadTime: String = "At due time"
     ) {
         if (title.isBlank()) {
             _errorMessage.value = "Task title cannot be empty."
@@ -132,6 +134,7 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
                     completedAt = existingTask?.completedAt,
                     reminderDateTime = formattedReminder,
                     reminderEnabled = reminderEnabled,
+                    reminderLeadTime = reminderLeadTime,
                     createdAt = existingTask?.createdAt ?: now,
                     updatedAt = now
                 )
@@ -163,7 +166,6 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
         frequency: String,
         reminderDate: String
     ) {
-        // Simple helper for quick addition compatible with legacy calls
         val parts = reminderDate.trim().split(" ")
         val datePart = parts.getOrNull(0) ?: ""
         val timePart = if (parts.size > 1) parts.subList(1, parts.size).joinToString(" ") else ""
@@ -178,42 +180,79 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
         )
     }
 
-    fun toggleTaskCompletion(task: CareTask) {
+    fun completeTask(task: CareTask) {
         viewModelScope.launch {
             try {
-                val isNowCompleted = !task.isCompleted
                 val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
-                val updated = task.copy(
-                    isCompleted = isNowCompleted,
-                    completedAt = if (isNowCompleted) timestamp else null,
-                    updatedAt = System.currentTimeMillis()
-                )
-                repository.updateTask(updated)
 
-                if (isNowCompleted) {
-                    val historyRecord = CareHistory(
-                        taskId = task.id,
-                        petId = petId,
-                        taskTitle = task.title,
-                        category = task.category,
-                        completedAt = timestamp
+                // 1. Save occurrence record to history
+                val historyRecord = CareHistory(
+                    taskId = task.id,
+                    petId = petId,
+                    taskTitle = task.title,
+                    category = task.category,
+                    completedAt = timestamp
+                )
+                repository.insertHistory(historyRecord)
+
+                val isRecurring = task.frequency.isNotBlank() && !task.frequency.equals("Does not repeat", ignoreCase = true)
+
+                if (isRecurring) {
+                    // Calculate next due date for recurring task
+                    val (nextDate, nextTime) = calculateNextDueDate(task.dueDate, task.dueTime, task.frequency)
+                    val nextReminderStr = "$nextDate $nextTime"
+
+                    val updatedTask = task.copy(
+                        dueDate = nextDate,
+                        dueTime = nextTime,
+                        reminderDateTime = nextReminderStr,
+                        isCompleted = false, // Remains active for next occurrence!
+                        completedAt = null,
+                        updatedAt = System.currentTimeMillis()
                     )
-                    repository.insertHistory(historyRecord)
-                    cancelReminder(task.id)
-                } else {
-                    if (task.reminderEnabled) {
-                        scheduleReminder(updated)
+                    repository.updateTask(updatedTask)
+
+                    if (updatedTask.reminderEnabled) {
+                        scheduleReminder(updatedTask)
+                    } else {
+                        cancelReminder(updatedTask.id)
                     }
+                } else {
+                    // One-time task stays completed
+                    val updatedTask = task.copy(
+                        isCompleted = true,
+                        completedAt = timestamp,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    repository.updateTask(updatedTask)
+                    cancelReminder(task.id)
                 }
             } catch (e: Exception) {
-                _errorMessage.value = "Failed to update task: ${e.localizedMessage}"
+                _errorMessage.value = "Failed to complete task: ${e.localizedMessage}"
             }
         }
     }
 
-    fun completeTask(task: CareTask) {
+    fun toggleTaskCompletion(task: CareTask) {
         if (!task.isCompleted) {
-            toggleTaskCompletion(task)
+            completeTask(task)
+        } else {
+            // Un-completing a task (re-enabling)
+            viewModelScope.launch {
+                try {
+                    val updated = task.copy(
+                        isCompleted = false,
+                        completedAt = null,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    repository.updateTask(updated)
+                    if (updated.reminderEnabled) {
+                        scheduleReminder(updated)
+                    }
+                } catch (e: Exception) {
+                    _errorMessage.value = "Failed to update task: ${e.localizedMessage}"
+                }
+            }
         }
     }
 
@@ -229,11 +268,13 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
     }
 
     private fun scheduleReminder(task: CareTask) {
-        val delayMillis = calculateDelayMillis(task.reminderDateTime)
+        val targetMillis = calculateTargetTimeMillis(task.reminderDateTime)
+        val leadOffset = getLeadTimeOffsetMillis(task.reminderLeadTime)
+        val actualTriggerMillis = targetMillis - leadOffset
+        val delayMillis = actualTriggerMillis - System.currentTimeMillis()
 
-        // Only schedule if reminder time is in the future or within the last 1 minute
         if (delayMillis <= -60000L) {
-            Log.d("CareTaskViewModel", "Reminder date is in the past: ${task.reminderDateTime}")
+            Log.d("CareTaskViewModel", "Reminder time is in the past: ${task.reminderDateTime}")
             return
         }
 
@@ -263,7 +304,7 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
         WorkManager.getInstance(getApplication()).cancelUniqueWork("task_reminder_$taskId")
     }
 
-    private fun calculateDelayMillis(reminderDateTimeStr: String): Long {
+    private fun calculateTargetTimeMillis(reminderDateTimeStr: String): Long {
         if (reminderDateTimeStr.isBlank()) return -1L
 
         val formats = listOf(
@@ -276,12 +317,41 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
             try {
                 val date = format.parse(reminderDateTimeStr)
                 if (date != null) {
-                    return date.time - System.currentTimeMillis()
+                    return date.time
                 }
             } catch (_: Exception) {
             }
         }
         return -1L
+    }
+
+    private fun getLeadTimeOffsetMillis(leadTimeStr: String): Long {
+        return when (leadTimeStr.lowercase().trim()) {
+            "15 minutes before" -> 15 * 60 * 1000L
+            "1 hour before" -> 60 * 60 * 1000L
+            "1 day before" -> 24 * 60 * 60 * 1000L
+            else -> 0L // "At due time"
+        }
+    }
+
+    private fun calculateNextDueDate(currentDueDateStr: String, currentDueTimeStr: String, frequency: String): Pair<String, String> {
+        val date = try {
+            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(currentDueDateStr) ?: Date()
+        } catch (_: Exception) {
+            Date()
+        }
+
+        val cal = Calendar.getInstance().apply { time = date }
+
+        when (frequency.trim().lowercase()) {
+            "daily" -> cal.add(Calendar.DAY_OF_MONTH, 1)
+            "weekly" -> cal.add(Calendar.WEEK_OF_YEAR, 1)
+            "monthly" -> cal.add(Calendar.MONTH, 1)
+            else -> {}
+        }
+
+        val newDueDateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.time)
+        return Pair(newDueDateStr, currentDueTimeStr)
     }
 }
 

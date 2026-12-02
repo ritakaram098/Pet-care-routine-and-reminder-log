@@ -14,5 +14,9 @@ data class Pet(
     val birthDate: String,
     val weight: String = "",
     val notes: String = "",
-    val photoUri: String = ""
+    val photoUri: String = "",
+    val breedTemperament: String = "",
+    val breedLifespan: String = "",
+    val breedWeightRange: String = "",
+    val breedImageUrl: String = ""
 )

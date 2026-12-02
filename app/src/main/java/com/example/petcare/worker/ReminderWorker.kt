@@ -5,9 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.petcare.data.AppDatabase
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -16,6 +18,20 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val petName = inputData.getString("petName") ?: "Your Pet"
         val category = inputData.getString("category") ?: "Care"
         val description = inputData.getString("description") ?: ""
+
+        // Safety check: verify task still exists and is not completed in Room
+        if (taskId > 0L) {
+            try {
+                val db = AppDatabase.getDatabase(applicationContext)
+                val task = db.careTaskDao().getTaskById(taskId)
+                if (task == null || task.isCompleted) {
+                    Log.d("ReminderWorker", "Task $taskId was deleted or completed. Skipping notification.")
+                    return Result.success()
+                }
+            } catch (e: Exception) {
+                Log.e("ReminderWorker", "Error checking task existence in database", e)
+            }
+        }
 
         showNotification(taskId, taskTitle, petName, category, description)
         return Result.success()

@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.petcare.data.CareHistory
 import com.example.petcare.data.CareTask
+import java.text.SimpleDateFormat
+import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -376,6 +378,8 @@ fun CareTaskCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val overdue = remember(task.dueDate, task.dueTime, task.isCompleted) { isTaskOverdue(task) }
+
     val scaleState by animateFloatAsState(
         targetValue = if (task.isCompleted) 0.98f else 1.0f,
         animationSpec = tween(durationMillis = 200),
@@ -383,7 +387,11 @@ fun CareTaskCard(
     )
 
     val cardBgColor by animateColorAsState(
-        targetValue = if (task.isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface,
+        targetValue = when {
+            task.isCompleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            overdue -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+            else -> MaterialTheme.colorScheme.surface
+        },
         animationSpec = tween(durationMillis = 200),
         label = "taskBg"
     )
@@ -413,13 +421,13 @@ fun CareTaskCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Category Badge Icon Box
                     Box(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(
                                 if (task.isCompleted) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+                                else if (overdue) MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                                 else MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                             ),
                         contentAlignment = Alignment.Center
@@ -427,19 +435,37 @@ fun CareTaskCard(
                         Icon(
                             imageVector = getCategoryIcon(task.category),
                             contentDescription = task.category,
-                            tint = if (task.isCompleted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            tint = if (task.isCompleted) MaterialTheme.colorScheme.secondary else if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
 
                     Column {
-                        Text(
-                            text = task.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (task.isCompleted) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = task.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (task.isCompleted) MaterialTheme.colorScheme.secondary else if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                            )
+
+                            if (overdue) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.error
+                                ) {
+                                    Text(
+                                        text = "OVERDUE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onError,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant
@@ -499,13 +525,14 @@ fun CareTaskCard(
                         Icon(
                             imageVector = Icons.Default.Schedule,
                             contentDescription = "Schedule",
-                            tint = MaterialTheme.colorScheme.secondary,
+                            tint = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (task.dueDate.isNotBlank()) "Due: ${task.dueDate} ${task.dueTime}" else "Schedule: ${task.reminderDateTime}",
+                            text = if (task.dueDate.isNotBlank()) "Next Due: ${task.dueDate} ${task.dueTime}" else "Schedule: ${task.reminderDateTime}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                            fontWeight = if (overdue) FontWeight.Bold else FontWeight.Normal
                         )
                     }
 
@@ -534,7 +561,7 @@ fun CareTaskCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "Reminder",
+                                    text = if (task.reminderLeadTime != "At due time") task.reminderLeadTime else "Reminder",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -543,12 +570,14 @@ fun CareTaskCard(
                     }
                 }
 
-                // Completion Toggle Button with Visual Animation Feedback
+                // Completion Toggle Button
                 if (!task.isCompleted) {
                     Button(
                         onClick = onToggleComplete,
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Row(
@@ -590,6 +619,23 @@ fun CareTaskCard(
                 }
             }
         }
+    }
+}
+
+fun isTaskOverdue(task: CareTask): Boolean {
+    if (task.isCompleted) return false
+    if (task.dueDate.isBlank()) return false
+    return try {
+        val dtStr = "${task.dueDate} ${task.dueTime}".trim()
+        val format = if (dtStr.contains("AM", ignoreCase = true) || dtStr.contains("PM", ignoreCase = true)) {
+            SimpleDateFormat("yyyy-MM-dd hh:mm a", Locale.getDefault())
+        } else {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+        }
+        val date = format.parse(dtStr)
+        date != null && date.before(Date())
+    } catch (_: Exception) {
+        false
     }
 }
 
