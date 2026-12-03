@@ -15,7 +15,8 @@ class CareTaskRepository(private val dao: CareTaskDao) {
     suspend fun deleteTaskById(taskId: Long) = dao.deleteTaskById(taskId)
     suspend fun deleteAllTasksForPet(petId: Long) = dao.deleteAllTasksForPet(petId)
 
-    suspend fun insertHistory(history: CareHistory) = dao.insertHistory(history)
+    suspend fun recordCompletion(original: CareTask, next: CareTask, entry: CareHistory) =
+        dao.recordCompletion(original, next, entry)
     suspend fun deleteHistoryForPet(petId: Long) = dao.deleteHistoryForPet(petId)
     suspend fun getPetById(petId: Long): Pet? = dao.getPetById(petId)
 }

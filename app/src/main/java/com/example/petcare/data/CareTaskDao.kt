@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CareTaskDao {
+
+    @Query("SELECT * FROM care_tasks ORDER BY dueDate ASC, id ASC")
+    fun observeAllTasks(): Flow<List<CareTask>>
+
     @Query("SELECT * FROM care_tasks WHERE petId = :petId ORDER BY isCompleted ASC, id DESC")
     fun getTasksForPet(petId: Long): Flow<List<CareTask>>
 
@@ -25,11 +29,22 @@ interface CareTaskDao {
     @Query("SELECT * FROM care_history WHERE petId = :petId ORDER BY id DESC")
     fun getHistoryForPet(petId: Long): Flow<List<CareHistory>>
 
+    @Query("SELECT * FROM care_history ORDER BY completedAt DESC, id DESC")
+    fun observeHistory(): Flow<List<CareHistory>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: CareTask): Long
 
     @Update
     suspend fun updateTask(task: CareTask)
+
+    @androidx.room.Transaction
+    suspend fun recordCompletion(original: CareTask, next: CareTask, entry: CareHistory): Boolean {
+        if (original.isCompleted || getTaskById(original.id) != original) return false
+        insertHistory(entry)
+        updateTask(next)
+        return true
+    }
 
     @Delete
     suspend fun deleteTask(task: CareTask)

@@ -42,6 +42,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun PetListScreen(
     viewModel: PetViewModel,
+    onHistoryClick: () -> Unit,
+    onStatisticsClick: () -> Unit,
+    onCalendarClick: () -> Unit,
     onAddPetClick: () -> Unit,
     onPetClick: (Long) -> Unit
 ) {
@@ -157,6 +160,15 @@ fun PetListScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
                 NavigationDrawerItem(
+                    label = { Text("Care statistics") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        onStatisticsClick()
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                NavigationDrawerItem(
                     icon = { Icon(Icons.Default.Info, contentDescription = "About") },
                     label = { Text("About App", fontWeight = FontWeight.Medium) },
                     selected = false,
@@ -182,6 +194,8 @@ fun PetListScreen(
                         }
                     },
                     actions = {
+                        TextButton(onClick = onCalendarClick) { Text("Calendar") }
+                        TextButton(onClick = onHistoryClick) { Text("Care history") }
                         IconButton(onClick = { showAboutDialog = true }) {
                             Box(
                                 modifier = Modifier

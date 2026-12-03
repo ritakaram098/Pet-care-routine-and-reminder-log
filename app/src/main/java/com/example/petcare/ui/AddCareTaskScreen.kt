@@ -35,6 +35,7 @@ fun AddCareTaskScreen(
     val isEditMode = taskId > 0L
 
     var taskName by remember { mutableStateOf("") }
+    var assignedTo by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Feeding") }
     var customCategory by remember { mutableStateOf("") }
@@ -58,6 +59,7 @@ fun AddCareTaskScreen(
             val task = viewModel.getTaskById(taskId)
             if (task != null) {
                 taskName = task.title
+                assignedTo = task.assignedTo
                 description = task.description
                 val presetCategories = listOf(
                     "Feeding", "Grooming", "Bathing", "Flea & tick treatment",
@@ -585,6 +587,13 @@ fun AddCareTaskScreen(
 
                 // Optional Notes Field
                 OutlinedTextField(
+                    value = assignedTo, onValueChange = { assignedTo = it },
+                    label = { Text("Family member responsible (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                com.example.petcare.ui.NotificationAccess(reminderEnabled)
+
+                OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Optional Notes / Instructions") },
@@ -636,9 +645,10 @@ fun AddCareTaskScreen(
                                 dueTime = dueTime,
                                 reminderDateTime = reminderDateTime,
                                 reminderEnabled = reminderEnabled,
-                                reminderLeadTime = reminderLeadTime
+                                reminderLeadTime = reminderLeadTime,
+                                assignedTo = assignedTo,
+                                onSaved = onNavigateBack
                             )
-                            onNavigateBack()
                         }
                     },
                     modifier = Modifier

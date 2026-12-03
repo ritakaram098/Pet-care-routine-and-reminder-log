@@ -52,11 +52,29 @@ fun PetCareApp() {
     ) {
         NavHost(
             navController = navController,
-            startDestination = "pet_list"
+            startDestination = "dashboard"
         ) {
+            composable("dashboard") {
+                com.example.petcare.ui.HomeDashboard(petViewModel, { navController.navigate(it) })
+            }
+            composable("family") {
+                com.example.petcare.ui.FamilyCareScreen { navController.popBackStack() }
+            }
+            composable("care_statistics") {
+                com.example.petcare.ui.CareStatisticsScreen(petViewModel) { navController.popBackStack() }
+            }
+            composable("care_calendar") {
+                com.example.petcare.ui.CareCalendarScreen(petViewModel) { navController.popBackStack() }
+            }
+            composable("care_history") {
+                com.example.petcare.ui.CareHistoryScreen(petViewModel) { navController.popBackStack() }
+            }
             composable("pet_list") {
                 PetListScreen(
                     viewModel = petViewModel,
+                    onStatisticsClick = { navController.navigate("care_statistics") },
+                    onCalendarClick = { navController.navigate("care_calendar") },
+                    onHistoryClick = { navController.navigate("care_history") },
                     onAddPetClick = { navController.navigate("add_pet") },
                     onPetClick = { petId ->
                         navController.navigate("pet_details/$petId")

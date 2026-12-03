@@ -20,5 +20,6 @@ data class CareTask(
     val reminderEnabled: Boolean = true,
     val reminderLeadTime: String = "At due time", // At due time, 15 minutes before, 1 hour before, 1 day before
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val assignedTo: String = ""
 )

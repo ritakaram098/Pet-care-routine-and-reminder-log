@@ -107,7 +107,9 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
         dueTime: String,
         reminderDateTime: String = "",
         reminderEnabled: Boolean = true,
-        reminderLeadTime: String = "At due time"
+        reminderLeadTime: String = "At due time",
+        assignedTo: String = "",
+        onSaved: () -> Unit = {}
     ) {
         if (title.isBlank()) {
             _errorMessage.value = "Task title cannot be empty."
@@ -126,6 +128,7 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
                     petId = petId,
                     title = title.trim(),
                     description = description.trim(),
+                    assignedTo = assignedTo.trim(),
                     category = category.trim().ifBlank { "Feeding" },
                     frequency = frequency.trim().ifBlank { "Does not repeat" },
                     dueDate = dueDate.trim(),
@@ -153,6 +156,7 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
                 } else {
                     cancelReminder(finalTask.id)
                 }
+                onSaved()
             } catch (e: Exception) {
                 Log.e("CareTaskViewModel", "Error saving task", e)
                 _errorMessage.value = "Failed to save task: ${e.localizedMessage}"
@@ -191,9 +195,11 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
                     petId = petId,
                     taskTitle = task.title,
                     category = task.category,
+                    scheduledDate = task.dueDate.takeIf { task.frequency.lowercase() in setOf("daily", "weekly", "monthly") },
+                    scheduledTime = task.dueTime,
                     completedAt = timestamp
                 )
-                repository.insertHistory(historyRecord)
+
 
                 val isRecurring = task.frequency.isNotBlank() && !task.frequency.equals("Does not repeat", ignoreCase = true)
 
@@ -210,7 +216,7 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
                         completedAt = null,
                         updatedAt = System.currentTimeMillis()
                     )
-                    repository.updateTask(updatedTask)
+                    if (!repository.recordCompletion(task, updatedTask, historyRecord)) return@launch
 
                     if (updatedTask.reminderEnabled) {
                         scheduleReminder(updatedTask)
@@ -224,7 +230,7 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
                         completedAt = timestamp,
                         updatedAt = System.currentTimeMillis()
                     )
-                    repository.updateTask(updatedTask)
+                    if (!repository.recordCompletion(task, updatedTask, historyRecord)) return@launch
                     cancelReminder(task.id)
                 }
             } catch (e: Exception) {
@@ -267,72 +273,11 @@ class CareTaskViewModel(application: Application, val petId: Long) : AndroidView
         }
     }
 
-    private fun scheduleReminder(task: CareTask) {
-        val targetMillis = calculateTargetTimeMillis(task.reminderDateTime)
-        val leadOffset = getLeadTimeOffsetMillis(task.reminderLeadTime)
-        val actualTriggerMillis = targetMillis - leadOffset
-        val delayMillis = actualTriggerMillis - System.currentTimeMillis()
+    private fun scheduleReminder(task: CareTask) =
+        com.example.petcare.worker.CareReminders.schedule(getApplication(), task)
 
-        if (delayMillis <= -60000L) {
-            Log.d("CareTaskViewModel", "Reminder time is in the past: ${task.reminderDateTime}")
-            return
-        }
-
-        val effectiveDelay = delayMillis.coerceAtLeast(0L)
-
-        val workData = Data.Builder()
-            .putLong("taskId", task.id)
-            .putString("taskTitle", task.title)
-            .putString("petName", _pet.value?.name ?: "Pet")
-            .putString("category", task.category)
-            .putString("description", task.description)
-            .build()
-
-        val workRequest = OneTimeWorkRequestBuilder<ReminderWorker>()
-            .setInputData(workData)
-            .setInitialDelay(effectiveDelay, TimeUnit.MILLISECONDS)
-            .build()
-
-        WorkManager.getInstance(getApplication()).enqueueUniqueWork(
-            "task_reminder_${task.id}",
-            ExistingWorkPolicy.REPLACE,
-            workRequest
-        )
-    }
-
-    private fun cancelReminder(taskId: Long) {
-        WorkManager.getInstance(getApplication()).cancelUniqueWork("task_reminder_$taskId")
-    }
-
-    private fun calculateTargetTimeMillis(reminderDateTimeStr: String): Long {
-        if (reminderDateTimeStr.isBlank()) return -1L
-
-        val formats = listOf(
-            SimpleDateFormat("yyyy-MM-dd hh:mm a", Locale.getDefault()),
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()),
-            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        )
-
-        for (format in formats) {
-            try {
-                val date = format.parse(reminderDateTimeStr)
-                if (date != null) {
-                    return date.time
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return -1L
-    }
-
-    private fun getLeadTimeOffsetMillis(leadTimeStr: String): Long {
-        return when (leadTimeStr.lowercase().trim()) {
-            "15 minutes before" -> 15 * 60 * 1000L
-            "1 hour before" -> 60 * 60 * 1000L
-            "1 day before" -> 24 * 60 * 60 * 1000L
-            else -> 0L // "At due time"
-        }
-    }
+    private fun cancelReminder(taskId: Long) =
+        com.example.petcare.worker.CareReminders.cancel(getApplication(), taskId)
 
     private fun calculateNextDueDate(currentDueDateStr: String, currentDueTimeStr: String, frequency: String): Pair<String, String> {
         val date = try {

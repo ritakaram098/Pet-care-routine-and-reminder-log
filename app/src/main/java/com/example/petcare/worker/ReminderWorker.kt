@@ -14,26 +14,25 @@ import com.example.petcare.data.AppDatabase
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val taskId = inputData.getLong("taskId", 0L)
-        val taskTitle = inputData.getString("taskTitle") ?: "Care Task"
-        val petName = inputData.getString("petName") ?: "Your Pet"
-        val category = inputData.getString("category") ?: "Care"
-        val description = inputData.getString("description") ?: ""
-
-        // Safety check: verify task still exists and is not completed in Room
-        if (taskId > 0L) {
-            try {
-                val db = AppDatabase.getDatabase(applicationContext)
-                val task = db.careTaskDao().getTaskById(taskId)
-                if (task == null || task.isCompleted) {
-                    Log.d("ReminderWorker", "Task $taskId was deleted or completed. Skipping notification.")
-                    return Result.success()
-                }
-            } catch (e: Exception) {
-                Log.e("ReminderWorker", "Error checking task existence in database", e)
-            }
+        val taskTitle = inputData.getString("taskTitle")
+        val dao = AppDatabase.getDatabase(applicationContext).careTaskDao()
+        val task = try {
+            dao.getTaskById(taskId)
+        } catch (e: android.database.sqlite.SQLiteException) {
+            return Result.retry()
+        } ?: return Result.success()
+        if (task.isCompleted || !task.reminderEnabled) return Result.success()
+        val revision = inputData.getLong("version", -1)
+        if (revision != -1L && task.updatedAt != revision) return Result.success()
+        if (revision == -1L && taskTitle != null && taskTitle != task.title) return Result.success()
+        val after = maxOf(System.currentTimeMillis(), inputData.getLong("trigger", 0))
+        val next = CareReminders.nextTime(task, after)
+        if (next != null && !task.frequency.equals("Does not repeat", true)) {
+            CareReminders.enqueue(applicationContext, task, next, androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE).result.get()
         }
-
-        showNotification(taskId, taskTitle, petName, category, description)
+        if (!CareReminders.allowed(applicationContext)) return Result.success()
+        val name = dao.getPetById(task.petId)?.name ?: "Your pet"
+        showNotification(task.id, task.title, name, task.category, task.description)
         return Result.success()
     }
 

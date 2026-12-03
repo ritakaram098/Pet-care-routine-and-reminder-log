@@ -441,6 +441,7 @@ fun CareTaskCard(
                     }
 
                     Column {
+                        if (task.assignedTo.isNotBlank()) Text("Assigned to ${task.assignedTo}")
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = task.title,

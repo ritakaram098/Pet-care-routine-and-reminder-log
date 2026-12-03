@@ -35,4 +35,7 @@ interface CareTaskDao {
 
     @Query("SELECT * FROM care_tasks WHERE id = :taskId LIMIT 1")
     suspend fun getTaskById(taskId: Long): CareTask?
+    
+    @Query("SELECT * FROM care_history ORDER BY completedAt DESC, id DESC")
+fun observeHistory(): Flow<List<CareHistory>>
 }

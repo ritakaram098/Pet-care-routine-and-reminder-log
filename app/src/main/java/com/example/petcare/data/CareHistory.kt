@@ -11,5 +11,7 @@ data class CareHistory(
     val petId: Long,
     val taskTitle: String,
     val category: String = "General",
+    val scheduledDate: String? = null,
+    val scheduledTime: String? = null,
     val completedAt: String // formatted date/time string e.g., "2026-03-01 08:30"
 )
