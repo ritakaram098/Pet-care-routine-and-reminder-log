@@ -19,6 +19,16 @@ Pet owners often struggle to keep track of daily and recurring routines for mult
 
 ---
 
+## 👥 Team Members and Contributions
+
+| Team member | Contribution |
+| --- | --- |
+| Rita Karam | Pet profile creation, editing, and deletion, photo selection, and dog and cat breed lookup with offline storage for selected breed details. |
+| Zahra Ayoub | Care task management, recurring schedules, reminder notifications, and completion history. |
+
+
+---
+
 ## ✨ Main Features
 
 - 🐶 **Pet Registration & Editing**: Create and edit profiles with details including name, animal type (Dog, Cat, Bird, Rabbit, Fish, Reptile, etc.), breed, sex, birth date, notes, and profile photo.
@@ -127,6 +137,16 @@ com.example.petcare/
 
 ---
 
+## ▶️ Setup and Run
+
+1. Clone or download the repository and open its root folder in Android Studio.
+2. Install the Android SDK platform specified in the prerequisites and sync the project using the included Gradle wrapper. Use a Gradle JDK compatible with the Android Gradle Plugin configured in the project.
+3. For authenticated breed lookup, follow the **Local API Configuration** section above.
+4. Select an emulator or connect an Android device running API 24 or later, then click **Run**.
+5. Grant notification permission when prompted to receive care reminders.
+
+---
+
 ## 💾 Database Architecture & Migrations
 
 The app uses **Room Database** over SQLite (`pet_care_database`).
@@ -146,3 +166,14 @@ The app uses **Room Database** over SQLite (`pet_care_database`).
 - **Compilation & Assembly**: Executed `./gradlew assembleDebug` — **BUILD SUCCESSFUL**.
 - **Unit Tests**: Executed `./gradlew testDebugUnitTest` — **PASSED** (1 passed, 0 failed).
 - **Schema Migration**: Verified `MIGRATION_6_7` upgrades Room database without data loss.
+
+---
+
+## Known Limitations and Future Improvements
+
+| Known limitation | Possible improvement |
+| --- | --- |
+| Profiles, history, and health records are stored on the device. | Add backup and restore or optional cross-device sync. |
+| Live breed search requires internet access and covers dogs and cats. | Expand species coverage and cache more breed results for offline search. |
+| Reminder delivery depends on notification permissions and Android background scheduling. | Show notification status in the app and help users locate the relevant settings. |
+
